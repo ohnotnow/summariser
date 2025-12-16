@@ -17,3 +17,7 @@ Styles:
 - `expert`
 
 You can also pass custom instructions via `--style "..."`.
+
+To use a local style file:
+
+`uv run python main.py <source> --style-file path/to/style.txt`

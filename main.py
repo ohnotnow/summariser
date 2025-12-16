@@ -156,13 +156,20 @@ def _build_summary_prompt(
     ).strip() + "\n\nORIGINAL TEXT:\n" + original_text
 
 
-def _build_critique_prompt(*, original_text: str, summary: str, style_name: str) -> str:
+def _build_critique_prompt(
+    *,
+    original_text: str,
+    summary: str,
+    style_name: str,
+    style_instructions: str,
+) -> str:
     return textwrap.dedent(
         f"""
         You are a strict editor.
         Judge whether the SUMMARY is a high-quality summary of the ORIGINAL TEXT in the requested style.
 
         Style: {style_name}
+        Style instructions: {style_instructions}
 
         Return EXACTLY one of:
         - GOOD
@@ -170,7 +177,7 @@ def _build_critique_prompt(*, original_text: str, summary: str, style_name: str)
 
         Be strict about:
         - factual accuracy (no hallucinations)
-        - covering key points from the original
+        - covering key points from the original that meets the expected style
         - avoiding filler / verbosity
         - matching the requested style
 
@@ -198,6 +205,7 @@ async def summarise_with_critique_loop(
     *,
     original_text: str,
     style_name: str,
+    style_instructions: str,
     max_iterations: int,
 ) -> tuple[str, int]:
     summary_agent = Agent(
@@ -214,9 +222,6 @@ async def summarise_with_critique_loop(
             "Respond only with GOOD or BAD: <critique>."
         ),
     )
-
-    style_key = style_name.lower()
-    style_instructions = DEFAULT_STYLES.get(style_key, style_name)
 
     previous_summary: Optional[str] = None
     critique: Optional[str] = None
@@ -236,6 +241,7 @@ async def summarise_with_critique_loop(
             original_text=original_text,
             summary=summary,
             style_name=style_name,
+            style_instructions=style_instructions,
         )
         critique_result = await Runner.run(critique_agent, input=critique_prompt)
         verdict, critique = _normalize_verdict(critique_result.final_output or "")
@@ -257,10 +263,15 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         "source",
         help="Local filepath, file:// URL, or https:// URL",
     )
-    parser.add_argument(
+    style_group = parser.add_mutually_exclusive_group()
+    style_group.add_argument(
         "--style",
         default="concise",
         help="Summary style: concise, eli5, expert (or provide custom instructions).",
+    )
+    style_group.add_argument(
+        "--style-file",
+        help="Path to a local file containing custom style instructions.",
     )
     parser.add_argument(
         "--max-iterations",
@@ -277,8 +288,30 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _resolve_style(style: str, style_file: Optional[str]) -> tuple[str, str]:
+    if style_file:
+        content = _read_local_file(style_file).text.strip()
+        if not content:
+            raise ValueError(f"Style file is empty: {style_file}")
+        return os.path.basename(style_file), content
+
+    style_key = style.lower().strip()
+    if style_key in DEFAULT_STYLES:
+        return style_key, DEFAULT_STYLES[style_key]
+    return style.strip(), style.strip()
+
+
 async def _amain(argv: list[str]) -> int:
     args = _parse_args(argv)
+    try:
+        style_name, style_instructions = _resolve_style(args.style, args.style_file)
+    except OSError as e:
+        print(f"Failed to read style file: {e}", file=sys.stderr)
+        return 2
+    except ValueError as e:
+        print(str(e), file=sys.stderr)
+        return 2
+
     content = load_text_from_source(args.source)
     text = content.text.strip()
     if not text:
@@ -298,7 +331,8 @@ async def _amain(argv: list[str]) -> int:
 
     summary, used_iters = await summarise_with_critique_loop(
         original_text=text,
-        style_name=args.style,
+        style_name=style_name,
+        style_instructions=style_instructions,
         max_iterations=args.max_iterations,
     )
 
