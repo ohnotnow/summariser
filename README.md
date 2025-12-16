@@ -11,6 +11,8 @@ Run with `uv` (recommended):
 
 Where `<source>` is a local file path, `file://...`, or `https://...`.
 
+If you just pulled new dependencies, run `uv sync` first.
+
 Styles:
 - `concise`
 - `eli5`

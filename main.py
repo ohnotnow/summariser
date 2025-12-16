@@ -7,10 +7,14 @@ import textwrap
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from html.parser import HTMLParser
 from typing import Optional
 
 from agents import Agent, Runner
+
+try:
+    from bs4 import BeautifulSoup
+except ImportError:  # pragma: no cover
+    BeautifulSoup = None  # type: ignore[assignment]
 
 
 DEFAULT_STYLES: dict[str, str] = {
@@ -19,37 +23,19 @@ DEFAULT_STYLES: dict[str, str] = {
     "expert": "Assume the reader is an expert in the relevant field. Keep technical details; avoid over-explaining basics.",
 }
 
-
-class _HTMLTextExtractor(HTMLParser):
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self._chunks: list[str] = []
-        self._ignore_depth = 0
-
-    def handle_starttag(self, tag: str, attrs) -> None:  # type: ignore[override]
-        if tag in {"script", "style", "noscript"}:
-            self._ignore_depth += 1
-
-    def handle_endtag(self, tag: str) -> None:  # type: ignore[override]
-        if tag in {"script", "style", "noscript"} and self._ignore_depth > 0:
-            self._ignore_depth -= 1
-        if tag in {"p", "br", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6"}:
-            self._chunks.append("\n")
-
-    def handle_data(self, data: str) -> None:  # type: ignore[override]
-        if self._ignore_depth:
-            return
-        text = data.strip()
-        if text:
-            self._chunks.append(text)
-            self._chunks.append(" ")
-
-    def text(self) -> str:
-        raw = "".join(self._chunks)
-        raw = re.sub(r"[ \t]+\n", "\n", raw)
-        raw = re.sub(r"\n{3,}", "\n\n", raw)
-        raw = re.sub(r"[ \t]{2,}", " ", raw)
-        return raw.strip()
+def _html_to_text(html: str) -> str:
+    if BeautifulSoup is None:
+        raise RuntimeError(
+            "BeautifulSoup is required for HTML parsing. Install deps with `uv sync`."
+        )
+    soup = BeautifulSoup(html, "html.parser")
+    for tag in soup(["script", "style", "noscript"]):
+        tag.decompose()
+    text = soup.get_text(separator="\n")
+    text = re.sub(r"[ \t]+\n", "\n", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    return text.strip()
 
 
 @dataclass(frozen=True)
@@ -73,9 +59,7 @@ def _read_local_file(path: str) -> SourceContent:
     text = data.decode("utf-8", errors="replace")
     content_type: Optional[str] = None
     if _looks_like_html(None, path, text[:2000]):
-        parser = _HTMLTextExtractor()
-        parser.feed(text)
-        text = parser.text()
+        text = _html_to_text(text)
         content_type = "text/html"
     return SourceContent(text=text, origin=os.path.abspath(path), content_type=content_type)
 
@@ -101,9 +85,7 @@ def _fetch_url(url: str, timeout_s: int = 20) -> SourceContent:
             charset = match.group(1).strip("\"'")
     text = raw.decode(charset, errors="replace")
     if _looks_like_html(content_type, url, text[:2000]):
-        parser = _HTMLTextExtractor()
-        parser.feed(text)
-        text = parser.text()
+        text = _html_to_text(text)
     return SourceContent(text=text, origin=url, content_type=content_type)
 
 
