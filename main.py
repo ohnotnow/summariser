@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from agents import Agent, Runner
+from dotenv import load_dotenv
 
 try:
     from bs4 import BeautifulSoup
@@ -284,7 +285,14 @@ def _resolve_style(style: str, style_file: Optional[str]) -> tuple[str, str]:
 
 
 async def _amain(argv: list[str]) -> int:
+    load_dotenv(override=False)
     args = _parse_args(argv)
+    if not os.environ.get("OPENAI_API_KEY"):
+        print(
+            "Missing OPENAI_API_KEY. Set it as an environment variable or put it in a .env file.",
+            file=sys.stderr,
+        )
+        return 2
     try:
         style_name, style_instructions = _resolve_style(args.style, args.style_file)
     except OSError as e:

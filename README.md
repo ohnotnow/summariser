@@ -13,7 +13,7 @@ Repo: https://github.com/ohnotnow/summariser
 
 ## Requirements
 
-- An OpenAI API key available as `OPENAI_API_KEY`
+- An OpenAI API key available as `OPENAI_API_KEY` (via environment variable or a local `.env` file)
 - Python (this project targets `>=3.14`, but `uv` can manage this for you)
 
 ## Install
@@ -42,7 +42,14 @@ Clone and sync:
 
 ## Quickstart
 
-Set your API key:
+Set your API key (recommended: use a `.env` file):
+
+- Create `.env` (from the included `.env.example`) and paste your key:
+  - macOS/Linux: `cp .env.example .env`
+  - Windows (PowerShell): `Copy-Item .env.example .env`
+- Then edit `.env` so it contains: `OPENAI_API_KEY=...`
+
+Alternatively you can use an environment variable:
 
 - macOS/Linux: `export OPENAI_API_KEY="..."`
 - Windows (PowerShell): `$env:OPENAI_API_KEY="..."`
